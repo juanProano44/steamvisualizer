@@ -1,0 +1,464 @@
+---
+const year = new Date().getFullYear();
+---
+
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#111419" />
+    <meta
+      name="description"
+      content="Encuentra los mejores descuentos de Steam y filtra las ofertas por precio."
+    />
+    <title>Steam Ofertas — descuentos para jugar más</title>
+  </head>
+  <body>
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="Steam Ofertas, inicio">
+        <span class="brand-mark" aria-hidden="true">S</span>
+        <span>steam<span class="brand-accent">ofertas</span></span>
+      </a>
+      <a class="top-link" href="https://store.steampowered.com/" target="_blank" rel="noreferrer">
+        Ir a Steam <span aria-hidden="true">↗</span>
+      </a>
+    </header>
+
+    <main>
+      <section class="hero" aria-labelledby="page-title">
+        <div class="hero-copy">
+          <p class="eyebrow"><span class="live-dot"></span> PRECIOS DE LA TIENDA DE STEAM</p>
+          <h1 id="page-title">Más juegos.<br /><span>Menos precio.</span></h1>
+          <p class="hero-description">
+            Las ofertas que valen la pena, ordenadas para que encuentres tu próximo juego.
+          </p>
+          <div class="hero-note">
+            <span class="note-icon" aria-hidden="true">◎</span>
+            <span>Precios según la región de tu tienda de Steam</span>
+          </div>
+        </div>
+        <div class="hero-art" aria-hidden="true">
+          <div class="art-glow"></div>
+          <div class="art-ring art-ring-one"></div>
+          <div class="art-ring art-ring-two"></div>
+          <span class="art-percent">%</span>
+          <div class="art-ticket"><span>OFERTA</span><strong>−50%</strong></div>
+          <span class="art-spark spark-one">✳</span>
+          <span class="art-spark spark-two">✦</span>
+        </div>
+      </section>
+
+      <section class="deals-section" aria-labelledby="deals-heading">
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow section-eyebrow">SELECCIÓN DE HOY</p>
+            <h2 id="deals-heading">Ofertas destacadas <span class="heading-dot">.</span></h2>
+          </div>
+          <p class="results-count" id="results-count" aria-live="polite">Buscando ofertas…</p>
+        </div>
+
+        <div class="filters" aria-label="Filtros de ofertas">
+          <label class="filter-field search-field">
+            <span class="field-label">Buscar juego</span>
+            <span class="input-wrap">
+              <span class="search-icon" aria-hidden="true">⌕</span>
+              <input id="search-input" type="search" placeholder="Ej. Stardew Valley" autocomplete="off" />
+            </span>
+          </label>
+          <fieldset class="filter-field price-field">
+            <legend class="field-label">Rango de precio</legend>
+            <div class="price-inputs">
+              <label class="visually-hidden" for="min-price">Precio mínimo</label>
+              <input id="min-price" type="number" min="0" step="1" placeholder="Mín." inputmode="decimal" />
+              <span aria-hidden="true">—</span>
+              <label class="visually-hidden" for="max-price">Precio máximo</label>
+              <input id="max-price" type="number" min="0" step="1" placeholder="Máx." inputmode="decimal" />
+              <span class="currency-code" id="currency-code" aria-label="Moneda detectada">—</span>
+            </div>
+          </fieldset>
+          <label class="filter-field sort-field">
+            <span class="field-label">Ordenar por</span>
+            <select id="sort-select">
+              <option value="discount">Mayor descuento</option>
+              <option value="price">Menor precio</option>
+              <option value="name">Nombre A–Z</option>
+            </select>
+          </label>
+          <label class="good-deals-toggle" for="good-deals">
+            <input id="good-deals" type="checkbox" />
+            <span class="toggle-track" aria-hidden="true"><span></span></span>
+            <span>Solo buenas ofertas <small>−50% o más</small></span>
+          </label>
+        </div>
+
+        <p class="status-message" id="status-message" role="status" aria-live="polite">
+          <span class="spinner" aria-hidden="true"></span>
+          Cargando ofertas desde Steam…
+        </p>
+        <div class="deals-grid" id="deals-grid" aria-live="polite"></div>
+        <div class="empty-state" id="empty-state" hidden>
+          <span class="empty-icon" aria-hidden="true">⌕</span>
+          <h3>No encontramos juegos con esos filtros</h3>
+          <p>Prueba otro nombre o amplía el rango de precio.</p>
+          <button class="reset-button" id="reset-filters" type="button">Limpiar filtros</button>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <a class="brand footer-brand" href="/" aria-label="Steam Ofertas, inicio">
+        <span class="brand-mark" aria-hidden="true">S</span>
+        <span>steam<span class="brand-accent">ofertas</span></span>
+      </a>
+      <p>Precios y descuentos proporcionados por Steam. La disponibilidad puede cambiar.</p>
+      <span>© {year} Steam Ofertas</span>
+    </footer>
+
+    <script>
+      const grid = document.querySelector("#deals-grid");
+      const status = document.querySelector("#status-message");
+      const emptyState = document.querySelector("#empty-state");
+      const resultCount = document.querySelector("#results-count");
+      const currencyCode = document.querySelector("#currency-code");
+      const searchInput = document.querySelector("#search-input");
+      const minPriceInput = document.querySelector("#min-price");
+      const maxPriceInput = document.querySelector("#max-price");
+      const sortSelect = document.querySelector("#sort-select");
+      const goodDealsInput = document.querySelector("#good-deals");
+      const resetButton = document.querySelector("#reset-filters");
+
+      let deals = [];
+      let currency = "";
+
+      function getPrice(item) {
+        const currencyDigits = new Intl.NumberFormat("es", {
+          style: "currency",
+          currency: item.currency,
+        }).resolvedOptions().maximumFractionDigits;
+        return item.final_price / 10 ** currencyDigits;
+      }
+
+      function formatPrice(price) {
+        return new Intl.NumberFormat(navigator.language || "es", {
+          style: "currency",
+          currency,
+          maximumFractionDigits: 2,
+        }).format(price);
+      }
+
+      function makeCard(item) {
+        const card = document.createElement("article");
+        card.className = "deal-card";
+
+        const link = document.createElement("a");
+        link.className = "deal-link";
+        link.href = `https://store.steampowered.com/app/${item.id}/`;
+        link.target = "_blank";
+        link.rel = "noreferrer";
+        link.setAttribute("aria-label", `${item.name}, ${item.discount}% de descuento`);
+
+        const cover = document.createElement("div");
+        cover.className = "cover-wrap";
+        const image = document.createElement("img");
+        image.className = "cover-image";
+        image.src = item.image;
+        image.alt = "";
+        image.loading = "lazy";
+        image.decoding = "async";
+        cover.append(image);
+
+        const badge = document.createElement("span");
+        badge.className = "discount-badge";
+        badge.textContent = `−${item.discount}%`;
+        cover.append(badge);
+
+        const details = document.createElement("div");
+        details.className = "deal-details";
+        const title = document.createElement("h3");
+        title.className = "deal-title";
+        title.textContent = item.name;
+        details.append(title);
+
+        const pricing = document.createElement("div");
+        pricing.className = "pricing";
+        const original = document.createElement("span");
+        original.className = "original-price";
+        original.textContent = formatPrice(item.original);
+        const current = document.createElement("span");
+        current.className = "current-price";
+        current.textContent = formatPrice(item.price);
+        pricing.append(original, current);
+        details.append(pricing);
+
+        const footer = document.createElement("div");
+        footer.className = "card-footer";
+        const storeLabel = document.createElement("span");
+        storeLabel.className = "store-label";
+        storeLabel.innerHTML = '<span class="store-dot"></span> STEAM';
+        const saveLabel = document.createElement("span");
+        saveLabel.className = "save-label";
+        saveLabel.textContent = `Ahorras ${formatPrice(item.original - item.price)}`;
+        footer.append(storeLabel, saveLabel);
+        details.append(footer);
+
+        link.append(cover, details);
+        card.append(link);
+        return card;
+      }
+
+      function renderDeals() {
+        const query = searchInput.value.trim().toLocaleLowerCase();
+        const min = minPriceInput.value === "" ? null : Number(minPriceInput.value);
+        const max = maxPriceInput.value === "" ? null : Number(maxPriceInput.value);
+        const onlyGoodDeals = goodDealsInput.checked;
+        const sortBy = sortSelect.value;
+
+        const filtered = deals
+          .filter((item) => item.name.toLocaleLowerCase().includes(query))
+          .filter((item) => min === null || item.price >= min)
+          .filter((item) => max === null || item.price <= max)
+          .filter((item) => !onlyGoodDeals || item.discount >= 50)
+          .sort((a, b) => {
+            if (sortBy === "price") return a.price - b.price;
+            if (sortBy === "name") return a.name.localeCompare(b.name, "es");
+            return b.discount - a.discount || a.price - b.price;
+          });
+
+        grid.replaceChildren(...filtered.map(makeCard));
+        resultCount.textContent = `${filtered.length} ${filtered.length === 1 ? "oferta" : "ofertas"}`;
+        emptyState.hidden = filtered.length !== 0;
+        status.hidden = true;
+      }
+
+      function showError(message) {
+        status.classList.add("status-error");
+        status.textContent = message;
+        status.hidden = false;
+        resultCount.textContent = "";
+        grid.replaceChildren();
+        emptyState.hidden = true;
+      }
+
+      async function loadDeals() {
+        try {
+          const region = new Intl.Locale(navigator.language || "es").region;
+          const regionQuery = region ? `?cc=${encodeURIComponent(region)}` : "";
+          const response = await fetch(`/api/deals.json${regionQuery}`);
+          if (!response.ok) {
+            throw new Error(`Steam respondió con el estado ${response.status}.`);
+          }
+
+          const data = await response.json();
+          const items = data.specials?.items ?? [];
+          deals = items
+            .filter((item) => item.name && /^\d+$/.test(String(item.id)) && item.discount_percent > 0)
+            .map((item) => ({
+              id: String(item.id),
+              name: item.name,
+              discount: Number(item.discount_percent),
+              price: getPrice(item),
+              original: getPrice({ ...item, final_price: item.original_price ?? item.final_price }),
+              image: item.header_image || item.large_capsule_image || item.tiny_image,
+              currency: item.currency,
+            }))
+            .filter((item) => item.image && item.currency)
+            .sort((a, b) => b.discount - a.discount || a.price - b.price);
+
+          if (!deals.length) {
+            throw new Error("Steam no devolvió ofertas disponibles en este momento.");
+          }
+
+          currency = deals[0].currency;
+          currencyCode.textContent = currency;
+          currencyCode.title = `Moneda detectada: ${currency}`;
+          renderDeals();
+        } catch (error) {
+          console.error("No se pudieron cargar las ofertas de Steam:", error);
+          showError(
+            "No pudimos conectar con la tienda de Steam. Comprueba tu conexión e inténtalo de nuevo más tarde.",
+          );
+        }
+      }
+
+      searchInput.addEventListener("input", renderDeals);
+      minPriceInput.addEventListener("input", renderDeals);
+      maxPriceInput.addEventListener("input", renderDeals);
+      sortSelect.addEventListener("change", renderDeals);
+      goodDealsInput.addEventListener("change", renderDeals);
+      resetButton.addEventListener("click", () => {
+        searchInput.value = "";
+        minPriceInput.value = "";
+        maxPriceInput.value = "";
+        goodDealsInput.checked = false;
+        sortSelect.value = "discount";
+        renderDeals();
+        searchInput.focus();
+      });
+
+      loadDeals();
+    </script>
+
+    <style is:global>
+      @import url("https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap");
+
+      :root {
+        color-scheme: dark;
+        font-family: "DM Sans", sans-serif;
+        color: #f3f5f7;
+        background: #111419;
+        font-synthesis: none;
+        text-rendering: optimizeLegibility;
+        --bg: #111419;
+        --surface: #181c22;
+        --surface-raised: #1d222a;
+        --line: #2a3039;
+        --muted: #929ba8;
+        --green: #b8f34b;
+        --green-dark: #233020;
+        --orange: #ff7759;
+      }
+
+      * { box-sizing: border-box; }
+      body { margin: 0; min-width: 320px; background: var(--bg); }
+      button, input, select { font: inherit; }
+      a { color: inherit; text-decoration: none; }
+      .topbar, main, .footer { width: min(1120px, calc(100% - 48px)); margin-inline: auto; }
+      .topbar { height: 76px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid #252a31; }
+      .brand { display: inline-flex; align-items: center; gap: 10px; font: 700 17px "Space Grotesk", sans-serif; letter-spacing: -.8px; }
+      .brand-mark { width: 31px; height: 31px; display: grid; place-items: center; color: #111419; background: var(--green); border-radius: 9px; font-size: 19px; font-style: italic; }
+      .brand-accent { color: var(--green); }
+      .top-link { color: #b8c0ca; font-size: 13px; font-weight: 600; transition: color .2s; }
+      .top-link:hover { color: var(--green); }
+      .top-link span { margin-left: 5px; color: var(--green); }
+
+      .hero { position: relative; min-height: 330px; display: flex; align-items: center; justify-content: space-between; overflow: hidden; padding: 48px 6.5% 52px; margin-top: 32px; border: 1px solid #282d35; border-radius: 16px; background: radial-gradient(ellipse at 75% 50%, #20291d 0, #181d21 34%, #171a20 72%); }
+      .hero-copy { position: relative; z-index: 1; max-width: 535px; }
+      .eyebrow { margin: 0 0 17px; color: var(--green); font-size: 10px; font-weight: 700; letter-spacing: 1.5px; }
+      .live-dot { display: inline-block; width: 7px; height: 7px; margin: 0 7px 1px 0; border-radius: 50%; background: var(--green); box-shadow: 0 0 12px #b8f34b99; }
+      h1, h2, h3, p { margin-top: 0; }
+      h1 { margin-bottom: 14px; font: 700 clamp(38px, 5vw, 58px)/1.04 "Space Grotesk", sans-serif; letter-spacing: -3.2px; }
+      h1 span { color: var(--green); }
+      .hero-description { max-width: 385px; margin-bottom: 19px; color: #a4acb5; font-size: 14px; line-height: 1.7; }
+      .hero-note { display: flex; align-items: center; gap: 9px; color: #c3c9cf; font-size: 11px; }
+      .note-icon { color: var(--green); font-size: 18px; }
+      .hero-art { position: absolute; width: 350px; height: 320px; right: 4%; top: 50%; transform: translateY(-50%); }
+      .art-glow { position: absolute; width: 230px; height: 230px; top: 45px; left: 60px; border-radius: 50%; background: #b8f34b14; filter: blur(35px); }
+      .art-ring { position: absolute; border: 1px solid #b8f34b18; border-radius: 50%; transform: rotate(-24deg); }
+      .art-ring-one { width: 300px; height: 120px; left: 20px; top: 97px; }
+      .art-ring-two { width: 290px; height: 120px; left: 24px; top: 99px; transform: rotate(38deg); }
+      .art-percent { position: absolute; display: grid; place-items: center; top: 45px; left: 94px; width: 170px; height: 170px; border: 1px solid #d8ff7c4c; border-radius: 50%; background: linear-gradient(145deg, #303a29, #191f1b 68%); box-shadow: inset 0 0 40px #b8f34b0e, 0 15px 50px #0006; color: var(--green); font: 700 104px/1 "Space Grotesk", sans-serif; letter-spacing: -12px; padding-right: 13px; }
+      .art-ticket { position: absolute; right: 1px; bottom: 52px; display: grid; gap: 3px; padding: 12px 19px; border: 1px solid #485536; border-radius: 9px; background: #20271d; transform: rotate(-8deg); box-shadow: 0 12px 30px #0005; }
+      .art-ticket span { color: #abb59b; font-size: 8px; font-weight: 700; letter-spacing: 1.5px; }
+      .art-ticket strong { color: var(--green); font: 700 23px "Space Grotesk", sans-serif; }
+      .art-spark { position: absolute; color: var(--green); }
+      .spark-one { top: 49px; right: 27px; font-size: 19px; }
+      .spark-two { bottom: 56px; left: 35px; color: #e8efdd; font-size: 14px; }
+
+      .deals-section { padding-top: 62px; }
+      .section-heading { display: flex; align-items: end; justify-content: space-between; margin-bottom: 23px; }
+      .section-eyebrow { margin-bottom: 8px; color: #78838d; font-size: 9px; }
+      h2 { margin-bottom: 0; font: 600 26px "Space Grotesk", sans-serif; letter-spacing: -.9px; }
+      .heading-dot { color: var(--green); }
+      .results-count { margin-bottom: 4px; color: #9da6b0; font-size: 12px; }
+
+      .filters { display: grid; grid-template-columns: minmax(190px, 1.35fr) minmax(245px, 1.45fr) minmax(165px, .95fr) auto; align-items: end; gap: 12px; padding: 16px; margin-bottom: 25px; border: 1px solid var(--line); border-radius: 12px; background: #171b21; }
+      .filter-field { display: grid; gap: 7px; min-width: 0; }
+      .field-label { color: #9ea7b0; font-size: 10px; font-weight: 600; }
+      .input-wrap, .price-inputs { height: 39px; display: flex; align-items: center; gap: 8px; padding: 0 10px; border: 1px solid #333a44; border-radius: 7px; background: #111419; }
+      .search-icon { color: #818b95; font-size: 22px; line-height: 1; transform: rotate(-20deg); }
+      input[type="search"], .price-inputs input { width: 100%; min-width: 0; padding: 0; border: 0; outline: 0; color: #f3f5f7; background: transparent; font-size: 11px; }
+      input::placeholder { color: #707984; opacity: 1; }
+      .price-field { border: 0; padding: 0; margin: 0; }
+      .price-inputs { padding-inline: 9px; }
+      .price-inputs input { width: 67px; }
+      .price-inputs > span:not(.currency-code) { color: #626c76; }
+      .price-inputs input::-webkit-outer-spin-button, .price-inputs input::-webkit-inner-spin-button { margin: 0; appearance: none; }
+      .currency-code { color: var(--green); font-size: 9px; font-weight: 700; }
+      .sort-field select { height: 39px; padding: 0 30px 0 10px; border: 1px solid #333a44; border-radius: 7px; outline: 0; color: #e1e5e9; background: #111419; font-size: 11px; }
+      .good-deals-toggle { display: flex; align-items: center; gap: 9px; min-height: 39px; color: #d7dce0; font-size: 11px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+      .good-deals-toggle input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+      .toggle-track { width: 34px; height: 19px; display: flex; align-items: center; padding: 2px; border: 1px solid #424a53; border-radius: 20px; background: #292e35; transition: background .2s, border-color .2s; }
+      .toggle-track span { width: 13px; height: 13px; border-radius: 50%; background: #9ba4ad; transition: transform .2s, background .2s; }
+      .good-deals-toggle input:checked + .toggle-track { border-color: var(--green); background: #596e32; }
+      .good-deals-toggle input:checked + .toggle-track span { transform: translateX(14px); background: var(--green); }
+      .good-deals-toggle input:focus-visible + .toggle-track { outline: 2px solid white; outline-offset: 3px; }
+      .good-deals-toggle small { display: block; margin-top: 3px; color: #858e98; font-size: 9px; font-weight: 400; }
+      .status-message { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 170px; margin: 0; color: #aab2bb; font-size: 13px; }
+      .status-error { color: #f3a18f; text-align: center; }
+      .spinner { width: 17px; height: 17px; border: 2px solid #464d54; border-top-color: var(--green); border-radius: 50%; animation: spin .8s linear infinite; }
+      @keyframes spin { to { transform: rotate(360deg); } }
+      .deals-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+      .deal-card { min-width: 0; overflow: hidden; border: 1px solid #2a3038; border-radius: 10px; background: var(--surface); transition: transform .2s, border-color .2s, box-shadow .2s; }
+      .deal-card:hover { transform: translateY(-3px); border-color: #697747; box-shadow: 0 12px 28px #0003; }
+      .deal-link { display: block; height: 100%; }
+      .cover-wrap { position: relative; overflow: hidden; aspect-ratio: 460 / 215; background: #222830; }
+      .cover-image { display: block; width: 100%; height: 100%; object-fit: cover; transition: transform .35s; }
+      .deal-card:hover .cover-image { transform: scale(1.035); }
+      .discount-badge { position: absolute; top: 10px; left: 10px; padding: 6px 8px; border-radius: 5px; color: #151a11; background: var(--green); font: 700 12px "Space Grotesk", sans-serif; box-shadow: 0 3px 12px #0005; }
+      .deal-details { padding: 13px 13px 11px; }
+      .deal-title { min-height: 38px; margin-bottom: 11px; overflow: hidden; color: #f1f3f5; font: 600 13px/1.45 "DM Sans", sans-serif; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+      .pricing { display: flex; align-items: baseline; gap: 8px; margin-bottom: 13px; }
+      .original-price { color: #838c96; font-size: 10px; text-decoration: line-through; }
+      .current-price { color: var(--green); font: 700 16px "Space Grotesk", sans-serif; }
+      .card-footer { display: flex; align-items: center; justify-content: space-between; gap: 5px; padding-top: 9px; border-top: 1px solid #2a3038; }
+      .store-label { display: inline-flex; align-items: center; gap: 5px; color: #9ba4ae; font-size: 8px; font-weight: 700; letter-spacing: .8px; }
+      .store-dot { width: 6px; height: 6px; border-radius: 50%; background: #74a8d7; }
+      .save-label { overflow: hidden; color: #a9c77a; font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
+      .empty-state { padding: 54px 20px; text-align: center; }
+      .empty-icon { color: #626d77; font-size: 34px; }
+      .empty-state h3 { margin: 12px 0 7px; font: 600 17px "Space Grotesk", sans-serif; }
+      .empty-state p { margin-bottom: 19px; color: var(--muted); font-size: 12px; }
+      .reset-button { padding: 9px 14px; border: 1px solid #596b3c; border-radius: 6px; color: var(--green); background: #222b1d; font-size: 11px; cursor: pointer; }
+      .reset-button:hover { background: #2d3924; }
+      [hidden] { display: none !important; }
+      .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; clip-path: inset(50%); }
+
+      .footer { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding-block: 27px; margin-top: 70px; border-top: 1px solid #252a31; }
+      .footer-brand { font-size: 14px; }
+      .footer-brand .brand-mark { width: 26px; height: 26px; border-radius: 7px; font-size: 16px; }
+      .footer p, .footer > span { margin: 0; color: #79838d; font-size: 10px; }
+
+      @media (max-width: 920px) {
+        .hero-art { right: -3%; transform: translateY(-50%) scale(.82); }
+        .hero-copy { max-width: 440px; }
+        .filters { grid-template-columns: 1.2fr 1fr 1fr; }
+        .good-deals-toggle { grid-column: 1 / -1; }
+        .deals-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      }
+      @media (max-width: 650px) {
+        .topbar, main, .footer { width: min(100% - 32px, 480px); }
+        .topbar { height: 65px; }
+        .hero { min-height: 365px; align-items: start; padding: 34px 24px; margin-top: 20px; }
+        .hero-copy { max-width: 100%; }
+        .hero-art { width: 220px; height: 190px; top: auto; right: 1%; bottom: -34px; transform: scale(.62); transform-origin: bottom right; opacity: .8; }
+        h1 { font-size: clamp(39px, 12vw, 52px); }
+        .hero-description { max-width: 270px; font-size: 12px; }
+        .hero-note { max-width: 260px; font-size: 10px; }
+        .deals-section { padding-top: 43px; }
+        .section-heading { align-items: start; gap: 10px; }
+        h2 { font-size: 22px; }
+        .results-count { padding-top: 20px; text-align: right; white-space: nowrap; }
+        .filters { grid-template-columns: 1fr 1fr; padding: 12px; gap: 12px 9px; }
+        .search-field { grid-column: 1 / -1; }
+        .price-inputs { gap: 6px; }
+        .price-inputs input { width: 54px; }
+        .sort-field select { width: 100%; }
+        .good-deals-toggle { grid-column: 1 / -1; }
+        .deals-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+        .deal-details { padding: 10px 9px 9px; }
+        .deal-title { min-height: 36px; font-size: 11px; }
+        .pricing { gap: 5px; flex-wrap: wrap; }
+        .current-price { font-size: 14px; }
+        .original-price { font-size: 9px; }
+        .save-label { font-size: 8px; }
+        .footer { flex-wrap: wrap; justify-content: flex-start; margin-top: 48px; }
+        .footer p { order: 1; flex-basis: 100%; }
+        .footer > span { margin-left: auto; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+      }
+    </style>
+  </body>
+</html>
