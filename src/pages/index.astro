@@ -1,5 +1,12 @@
 ---
 const year = new Date().getFullYear();
+const serverCountry = [
+  Astro.request.headers.get("cf-ipcountry"),
+  Astro.request.headers.get("x-vercel-ip-country"),
+  Astro.request.headers.get("x-country-code"),
+]
+  .map((country) => country?.toUpperCase())
+  .find((country) => country && /^[A-Z]{2}$/.test(country)) ?? "";
 ---
 
 <!doctype html>
@@ -24,6 +31,24 @@ const year = new Date().getFullYear();
         Ir a Steam <span aria-hidden="true">↗</span>
       </a>
     </header>
+    <section class="account-bar" aria-label="Tu cuenta">
+      <p class="account-status" id="account-status" aria-live="polite">
+        Inicia sesión para guardar juegos y opinar
+      </p>
+      <div id="guest-actions">
+        <button class="raw-button" id="open-login" type="button">Entrar / Crear cuenta</button>
+      </div>
+      <div id="user-actions" hidden>
+        <span class="signed-user" id="signed-user"></span>
+        <button class="raw-button" id="open-wishlist" type="button">Mi lista</button>
+        <button class="raw-button" id="open-notifications" type="button">
+          Avisos <span id="notification-count"></span>
+        </button>
+        <button class="raw-button" id="share-wishlist" type="button">Compartir lista</button>
+        <button class="raw-button admin-only" id="open-admin" type="button" hidden>Admin</button>
+        <button class="raw-button" id="logout" type="button">Salir</button>
+      </div>
+    </section>
 
     <main>
       <section class="hero" aria-labelledby="page-title">
@@ -49,13 +74,41 @@ const year = new Date().getFullYear();
         </div>
       </section>
 
-      <section class="deals-section" aria-labelledby="deals-heading">
+      <section
+        class="deals-section"
+        aria-labelledby="deals-heading"
+        data-server-country={serverCountry}
+      >
         <div class="section-heading">
           <div>
             <p class="eyebrow section-eyebrow">SELECCIÓN DE HOY</p>
             <h2 id="deals-heading">Ofertas destacadas <span class="heading-dot">.</span></h2>
           </div>
-          <p class="results-count" id="results-count" aria-live="polite">Buscando ofertas…</p>
+          <div class="section-tools">
+            <label class="country-picker" for="country-input">
+              <span>País de tienda</span>
+              <input
+                id="country-input"
+                list="country-options"
+                value={serverCountry}
+                maxlength="2"
+                placeholder="Auto"
+                autocomplete="country"
+                aria-describedby="country-help"
+              />
+              <datalist id="country-options">
+                <option value="AR"></option><option value="AU"></option><option value="BR"></option>
+                <option value="CA"></option><option value="CL"></option><option value="CO"></option>
+                <option value="DE"></option><option value="ES"></option><option value="FR"></option>
+                <option value="GB"></option><option value="IN"></option><option value="IT"></option>
+                <option value="JP"></option><option value="KR"></option><option value="MX"></option>
+                <option value="PE"></option><option value="US"></option>
+              </datalist>
+            </label>
+            <button class="refresh-button" id="refresh-button" type="button">Actualizar</button>
+            <p class="results-count" id="results-count" aria-live="polite">Buscando ofertas…</p>
+            <p class="updated-label" id="updated-label"></p>
+          </div>
         </div>
 
         <div class="filters" aria-label="Filtros de ofertas">
@@ -70,25 +123,32 @@ const year = new Date().getFullYear();
             <legend class="field-label">Rango de precio</legend>
             <div class="price-inputs">
               <label class="visually-hidden" for="min-price">Precio mínimo</label>
-              <input id="min-price" type="number" min="0" step="1" placeholder="Mín." inputmode="decimal" />
+              <input id="min-price" type="number" min="0" step="0.01" placeholder="Mín." inputmode="decimal" />
               <span aria-hidden="true">—</span>
               <label class="visually-hidden" for="max-price">Precio máximo</label>
-              <input id="max-price" type="number" min="0" step="1" placeholder="Máx." inputmode="decimal" />
+              <input id="max-price" type="number" min="0" step="0.01" placeholder="Máx." inputmode="decimal" />
               <span class="currency-code" id="currency-code" aria-label="Moneda detectada">—</span>
             </div>
           </fieldset>
-          <label class="filter-field sort-field">
-            <span class="field-label">Ordenar por</span>
-            <select id="sort-select">
-              <option value="discount">Mayor descuento</option>
-              <option value="price">Menor precio</option>
-              <option value="name">Nombre A–Z</option>
-            </select>
-          </label>
           <label class="good-deals-toggle" for="good-deals">
             <input id="good-deals" type="checkbox" />
             <span class="toggle-track" aria-hidden="true"><span></span></span>
             <span>Solo buenas ofertas <small>−50% o más</small></span>
+          </label>
+          <label class="good-deals-toggle free-toggle" for="include-free">
+            <input id="include-free" type="checkbox" checked />
+            <span class="toggle-track" aria-hidden="true"><span></span></span>
+            <span>Incluir juegos gratis</span>
+          </label>
+          <label class="filter-field sort-field">
+            <span class="field-label">Ordenar precio</span>
+            <select id="sort-select">
+              <option value="Discount_DESC">Mejor descuento</option>
+              <option value="Price_ASC">Precio: menor primero</option>
+              <option value="Price_DESC">Precio: mayor primero</option>
+              <option value="Reviews_DESC">Mejor valorados</option>
+              <option value="Name_ASC">Nombre A–Z</option>
+            </select>
           </label>
         </div>
 
@@ -97,6 +157,11 @@ const year = new Date().getFullYear();
           Cargando ofertas desde Steam…
         </p>
         <div class="deals-grid" id="deals-grid" aria-live="polite"></div>
+        <nav class="pagination" id="pagination" aria-label="Páginas de resultados" hidden>
+          <button class="raw-button" id="previous-page" type="button">← Anterior</button>
+          <span id="page-label"></span>
+          <button class="raw-button" id="next-page" type="button">Siguiente →</button>
+        </nav>
         <div class="empty-state" id="empty-state" hidden>
           <span class="empty-icon" aria-hidden="true">⌕</span>
           <h3>No encontramos juegos con esos filtros</h3>
@@ -105,6 +170,91 @@ const year = new Date().getFullYear();
         </div>
       </section>
     </main>
+
+    <dialog class="raw-dialog" id="auth-dialog">
+      <form class="dialog-close-row" method="dialog"><button class="raw-button">Cerrar ✕</button></form>
+      <p class="eyebrow">CUENTA DE JUGADOR</p>
+      <h2 id="auth-heading">Entrar</h2>
+      <form id="auth-form">
+        <label>Correo<input id="auth-email" type="email" autocomplete="email" required maxlength="254" /></label>
+        <label id="display-name-row" hidden>Nombre<input id="auth-name" type="text" autocomplete="nickname" minlength="2" maxlength="40" /></label>
+        <label>Contraseña<input id="auth-password" type="password" autocomplete="current-password" required minlength="12" maxlength="1024" /></label>
+        <p class="form-help">Mínimo 12 caracteres. Se almacena un hash; la contraseña no se puede recuperar ni mostrar.</p>
+        <p class="dialog-message" id="auth-message" role="status"></p>
+        <button class="raw-button primary-button" id="auth-submit" type="submit">Entrar</button>
+      </form>
+      <button class="text-button" id="toggle-auth-mode" type="button">¿No tienes cuenta? Crear una</button>
+    </dialog>
+
+    <dialog class="raw-dialog wide-dialog" id="wishlist-dialog">
+      <form class="dialog-close-row" method="dialog"><button class="raw-button">Cerrar ✕</button></form>
+      <p class="eyebrow">JUEGOS GUARDADOS</p>
+      <h2>Mi lista de deseados</h2>
+      <div id="wishlist-items"></div>
+    </dialog>
+
+    <dialog class="raw-dialog wide-dialog" id="review-dialog">
+      <form class="dialog-close-row" method="dialog"><button class="raw-button">Cerrar ✕</button></form>
+      <p class="eyebrow">OPINIONES DE LA COMUNIDAD</p>
+      <h2 id="review-game-name"></h2>
+      <div id="review-list"></div>
+      <form id="review-form">
+        <input id="review-app-id" type="hidden" />
+        <label>Puntuación
+          <select id="review-rating"><option value="5">5 — Me encantó</option><option value="4">4 — Muy bueno</option><option value="3">3 — Está bien</option><option value="2">2 — No me gustó</option><option value="1">1 — No lo recomiendo</option></select>
+        </label>
+        <label>Tu opinión<textarea id="review-body" maxlength="2000" rows="4" required></textarea></label>
+        <button class="raw-button primary-button" type="submit">Publicar / actualizar</button>
+      </form>
+    </dialog>
+
+    <dialog class="raw-dialog wide-dialog" id="notifications-dialog">
+      <form class="dialog-close-row" method="dialog"><button class="raw-button">Cerrar ✕</button></form>
+      <p class="eyebrow">AVISOS DE PRECIO</p>
+      <h2>Mis notificaciones</h2>
+      <div id="notification-list"></div>
+      <p class="form-help">Al abrir esta sección se revisan hasta 10 juegos guardados que no se hayan consultado en los últimos 30 minutos. No es un servicio de correo ni una revisión continua.</p>
+    </dialog>
+
+    <dialog class="raw-dialog wide-dialog" id="admin-dialog">
+      <form class="dialog-close-row" method="dialog"><button class="raw-button">Cerrar ✕</button></form>
+      <p class="eyebrow">SOLO ADMINISTRADORES</p>
+      <h2>Panel de administración</h2>
+      <div class="admin-toolbar">
+        <label>Gestionar<select id="admin-resource"><option value="games">Juegos</option><option value="users">Usuarios</option><option value="reviews">Opiniones</option></select></label>
+        <button class="raw-button" id="load-admin-data" type="button">Cargar datos</button>
+        <a class="raw-button" href="/api/admin/report.csv" target="_blank" rel="noreferrer">Descargar CSV</a>
+      </div>
+      <div id="admin-records"></div>
+      <form id="price-override-form">
+        <p class="eyebrow">CORREGIR PRECIO REGIONAL</p>
+        <label>App ID<input id="override-app-id" inputmode="numeric" pattern="[0-9]+" required /></label>
+        <label>País<input id="override-country" maxlength="2" value="US" required /></label>
+        <label>Moneda<input id="override-currency" maxlength="3" value="USD" required /></label>
+        <label>Precio actual<input id="override-price" type="number" min="0" step="0.01" required /></label>
+        <label>Precio original<input id="override-original" type="number" min="0" step="0.01" required /></label>
+        <label>Motivo<input id="override-reason" minlength="3" maxlength="500" required /></label>
+        <button class="raw-button primary-button" type="submit">Guardar corrección</button>
+      </form>
+      <p id="admin-message" role="status"></p>
+    </dialog>
+
+    <dialog class="raw-dialog" id="share-dialog">
+      <form class="dialog-close-row" method="dialog"><button class="raw-button">Cerrar ✕</button></form>
+      <p class="eyebrow">LISTA COMPARTIDA</p>
+      <h2>Enlace a tu lista</h2>
+      <p>Quien tenga el enlace podrá ver los juegos que guardaste.</p>
+      <input id="share-url" readonly aria-label="Enlace compartido" />
+      <button class="raw-button primary-button" id="copy-share" type="button">Copiar enlace</button>
+      <p class="dialog-message" id="share-message"></p>
+    </dialog>
+
+    <dialog class="raw-dialog wide-dialog" id="shared-dialog">
+      <form class="dialog-close-row" method="dialog"><button class="raw-button">Cerrar ✕</button></form>
+      <p class="eyebrow">LISTA COMPARTIDA</p>
+      <h2 id="shared-title"></h2>
+      <div id="shared-games"></div>
+    </dialog>
 
     <footer class="footer">
       <a class="brand footer-brand" href="/" aria-label="Steam Ofertas, inicio">
@@ -116,30 +266,77 @@ const year = new Date().getFullYear();
     </footer>
 
     <script>
+      // @ts-nocheck
+      const dealsSection = document.querySelector(".deals-section");
       const grid = document.querySelector("#deals-grid");
       const status = document.querySelector("#status-message");
       const emptyState = document.querySelector("#empty-state");
       const resultCount = document.querySelector("#results-count");
       const currencyCode = document.querySelector("#currency-code");
+      const updatedLabel = document.querySelector("#updated-label");
+      const countryInput = document.querySelector("#country-input");
+      const refreshButton = document.querySelector("#refresh-button");
       const searchInput = document.querySelector("#search-input");
       const minPriceInput = document.querySelector("#min-price");
       const maxPriceInput = document.querySelector("#max-price");
       const sortSelect = document.querySelector("#sort-select");
       const goodDealsInput = document.querySelector("#good-deals");
+      const includeFreeInput = document.querySelector("#include-free");
       const resetButton = document.querySelector("#reset-filters");
+      const pagination = document.querySelector("#pagination");
+      const previousPage = document.querySelector("#previous-page");
+      const nextPage = document.querySelector("#next-page");
+      const pageLabel = document.querySelector("#page-label");
+      const authDialog = document.querySelector("#auth-dialog");
+      const wishlistDialog = document.querySelector("#wishlist-dialog");
+      const reviewDialog = document.querySelector("#review-dialog");
+      const notificationsDialog = document.querySelector("#notifications-dialog");
+      const adminDialog = document.querySelector("#admin-dialog");
+      const shareDialog = document.querySelector("#share-dialog");
+      const sharedDialog = document.querySelector("#shared-dialog");
 
       let deals = [];
-      let currency = "";
+      let totalCount = 0;
+      let startOffset = 0;
+      let currentUser = null;
+      let savedAppIds = new Set();
+      let authMode = "login";
+      let searchTimer;
 
-      function getPrice(item) {
-        const currencyDigits = new Intl.NumberFormat("es", {
-          style: "currency",
-          currency: item.currency,
-        }).resolvedOptions().maximumFractionDigits;
-        return item.final_price / 10 ** currencyDigits;
+      async function api(url, options = {}) {
+        const response = await fetch(url, {
+          ...options,
+          credentials: "same-origin",
+          headers: {
+            ...(options.body ? { "Content-Type": "application/json" } : {}),
+            ...options.headers,
+          },
+        });
+        const data = response.headers.get("content-type")?.includes("application/json")
+          ? await response.json()
+          : null;
+        if (!response.ok) throw new Error(data?.error || `Error HTTP ${response.status}`);
+        return data;
       }
 
-      function formatPrice(price) {
+      function detectCountry() {
+        const preferredCountries = [dealsSection.dataset.serverCountry, ...navigator.languages];
+        for (const candidate of preferredCountries) {
+          if (!candidate) continue;
+          if (/^[A-Za-z]{2}$/.test(candidate)) return candidate.toUpperCase();
+          try {
+            const region = new Intl.Locale(candidate).region;
+            if (region && /^[A-Z]{2}$/.test(region)) return region;
+          } catch {
+            continue;
+          }
+        }
+        return "US";
+      }
+
+      if (!countryInput.value) countryInput.value = detectCountry();
+
+      function formatPrice(price, currency) {
         return new Intl.NumberFormat(navigator.language || "es", {
           style: "currency",
           currency,
@@ -147,30 +344,37 @@ const year = new Date().getFullYear();
         }).format(price);
       }
 
+      function normalizeText(text) {
+        return text
+          .normalize("NFD")
+          .replace(/\p{Diacritic}/gu, "")
+          .toLocaleLowerCase();
+      }
+
       function makeCard(item) {
         const card = document.createElement("article");
         card.className = "deal-card";
+        card.dataset.appid = item.id;
 
         const link = document.createElement("a");
         link.className = "deal-link";
         link.href = `https://store.steampowered.com/app/${item.id}/`;
         link.target = "_blank";
         link.rel = "noreferrer";
-        link.setAttribute("aria-label", `${item.name}, ${item.discount}% de descuento`);
 
         const cover = document.createElement("div");
         cover.className = "cover-wrap";
         const image = document.createElement("img");
         image.className = "cover-image";
         image.src = item.image;
-        image.alt = "";
+        image.alt = item.name;
         image.loading = "lazy";
         image.decoding = "async";
         cover.append(image);
 
         const badge = document.createElement("span");
-        badge.className = "discount-badge";
-        badge.textContent = `−${item.discount}%`;
+        badge.className = item.free ? "discount-badge free-badge" : "discount-badge";
+        badge.textContent = item.free ? "GRATIS" : `−${item.discount}%`;
         cover.append(badge);
 
         const details = document.createElement("div");
@@ -182,126 +386,681 @@ const year = new Date().getFullYear();
 
         const pricing = document.createElement("div");
         pricing.className = "pricing";
-        const original = document.createElement("span");
-        original.className = "original-price";
-        original.textContent = formatPrice(item.original);
+        if (!item.free) {
+          const original = document.createElement("span");
+          original.className = "original-price";
+          original.textContent = formatPrice(item.original, item.currency);
+          pricing.append(original);
+        }
         const current = document.createElement("span");
         current.className = "current-price";
-        current.textContent = formatPrice(item.price);
-        pricing.append(original, current);
+        current.textContent = item.free ? "Gratis" : formatPrice(item.price, item.currency);
+        pricing.append(current);
         details.append(pricing);
+
+        const meta = document.createElement("div");
+        meta.className = "deal-meta";
+        if (item.platforms?.length) {
+          const platforms = document.createElement("span");
+          platforms.className = "platform-list";
+          platforms.textContent = item.platforms.join(" · ");
+          meta.append(platforms);
+        }
+        if (item.reviewSummary) {
+          const review = document.createElement("span");
+          review.className = `steam-review ${item.reviewScore ?? ""}`;
+          review.textContent = item.reviewSummary.slice(0, 100);
+          meta.append(review);
+        }
+        if (meta.childElementCount) details.append(meta);
 
         const footer = document.createElement("div");
         footer.className = "card-footer";
         const storeLabel = document.createElement("span");
         storeLabel.className = "store-label";
         storeLabel.innerHTML = '<span class="store-dot"></span> STEAM';
-        const saveLabel = document.createElement("span");
-        saveLabel.className = "save-label";
-        saveLabel.textContent = `Ahorras ${formatPrice(item.original - item.price)}`;
-        footer.append(storeLabel, saveLabel);
+        footer.append(storeLabel);
+        if (!item.free) {
+          const saveLabel = document.createElement("span");
+          saveLabel.className = "save-label";
+          saveLabel.textContent = `Ahorras ${formatPrice(item.original - item.price, item.currency)}`;
+          footer.append(saveLabel);
+        }
         details.append(footer);
 
         link.append(cover, details);
-        card.append(link);
+        const actions = document.createElement("div");
+        actions.className = "card-actions";
+        const saveButton = document.createElement("button");
+        saveButton.className = "raw-button save-game";
+        saveButton.type = "button";
+        saveButton.dataset.action = "save";
+        const isSaved = savedAppIds.has(item.id);
+        saveButton.classList.toggle("is-saved", isSaved);
+        saveButton.setAttribute("aria-pressed", String(isSaved));
+        saveButton.setAttribute(
+          "aria-label",
+          `${isSaved ? "Quitar" : "Agregar"} ${item.name} ${isSaved ? "de" : "a"} la lista de deseados`,
+        );
+        saveButton.title = isSaved ? "Quitar de la lista de deseados" : "Agregar a la lista de deseados";
+        const star = document.createElement("span");
+        star.className = "wishlist-star";
+        star.setAttribute("aria-hidden", "true");
+        star.textContent = isSaved ? "★" : "☆";
+        const saveLabel = document.createElement("span");
+        saveLabel.textContent = isSaved ? "Guardado" : "Guardar";
+        saveButton.append(star, saveLabel);
+        const reviewButton = document.createElement("button");
+        reviewButton.className = "raw-button review-game";
+        reviewButton.type = "button";
+        reviewButton.dataset.action = "review";
+        reviewButton.textContent = "Opiniones";
+        actions.append(saveButton, reviewButton);
+        card.append(link, actions);
         return card;
       }
 
       function renderDeals() {
-        const query = searchInput.value.trim().toLocaleLowerCase();
+        const query = normalizeText(searchInput.value.trim());
         const min = minPriceInput.value === "" ? null : Number(minPriceInput.value);
         const max = maxPriceInput.value === "" ? null : Number(maxPriceInput.value);
-        const onlyGoodDeals = goodDealsInput.checked;
-        const sortBy = sortSelect.value;
-
         const filtered = deals
-          .filter((item) => item.name.toLocaleLowerCase().includes(query))
+          .filter((item) => normalizeText(item.name).includes(query))
           .filter((item) => min === null || item.price >= min)
           .filter((item) => max === null || item.price <= max)
-          .filter((item) => !onlyGoodDeals || item.discount >= 50)
+          .filter((item) => includeFreeInput.checked || !item.free)
+          .filter((item) => !goodDealsInput.checked || item.free || item.discount >= 50)
           .sort((a, b) => {
-            if (sortBy === "price") return a.price - b.price;
-            if (sortBy === "name") return a.name.localeCompare(b.name, "es");
-            return b.discount - a.discount || a.price - b.price;
+            if (sortSelect.value === "Price_ASC") return a.price - b.price || b.discount - a.discount;
+            if (sortSelect.value === "Price_DESC") return b.price - a.price || b.discount - a.discount;
+            if (sortSelect.value === "Reviews_DESC") {
+              return (a.reviewScore === "positive" ? -1 : 0) - (b.reviewScore === "positive" ? -1 : 0);
+            }
+            if (sortSelect.value === "Name_ASC") return a.name.localeCompare(b.name, "es");
+            return b.discount - a.discount || a.price - b.price || a.name.localeCompare(b.name, "es");
           });
 
         grid.replaceChildren(...filtered.map(makeCard));
-        resultCount.textContent = `${filtered.length} ${filtered.length === 1 ? "oferta" : "ofertas"}`;
+        resultCount.textContent = `${filtered.length} en esta página · ${totalCount.toLocaleString(
+          navigator.language || "es",
+        )} resultados de Steam`;
         emptyState.hidden = filtered.length !== 0;
-        status.hidden = true;
+        pagination.hidden = totalCount <= 50;
+        previousPage.disabled = startOffset === 0;
+        nextPage.disabled = startOffset + 50 >= totalCount;
+        pageLabel.textContent = `Página ${Math.floor(startOffset / 50) + 1} · ${Math.ceil(
+          totalCount / 50,
+        )}`;
+        if (!status.classList.contains("status-error")) status.hidden = true;
       }
 
-      function showError(message) {
+      function showError(message, keepResults) {
         status.classList.add("status-error");
         status.textContent = message;
         status.hidden = false;
-        resultCount.textContent = "";
-        grid.replaceChildren();
-        emptyState.hidden = true;
+        if (!keepResults) {
+          resultCount.textContent = "";
+          grid.replaceChildren();
+          emptyState.hidden = true;
+          pagination.hidden = true;
+        }
       }
 
-      async function loadDeals() {
+      async function loadDeals({ refresh = false, start = startOffset } = {}) {
+        const country = countryInput.value.trim().toUpperCase();
+        if (!/^[A-Z]{2}$/.test(country)) {
+          countryInput.setCustomValidity("Escribe un código de país ISO válido de dos letras.");
+          countryInput.reportValidity();
+          return;
+        }
+        countryInput.setCustomValidity("");
+        startOffset = start;
+
+        const query = new URLSearchParams({
+          cc: country,
+          start: String(start),
+          sort: sortSelect.value,
+        });
+        const search = searchInput.value.trim();
+        if (search) query.set("q", search);
+        if (refresh) query.set("refresh", "1");
+        const loadingLabel = refresh ? "Actualizando…" : "Cargando…";
+        refreshButton.disabled = true;
+        refreshButton.textContent = loadingLabel;
+        if (!deals.length) {
+          status.classList.remove("status-error");
+          status.innerHTML = '<span class="spinner" aria-hidden="true"></span> Cargando Steam…';
+          status.hidden = false;
+        }
+
         try {
-          const region = new Intl.Locale(navigator.language || "es").region;
-          const regionQuery = region ? `?cc=${encodeURIComponent(region)}` : "";
-          const response = await fetch(`/api/deals.json${regionQuery}`);
-          if (!response.ok) {
-            throw new Error(`Steam respondió con el estado ${response.status}.`);
-          }
-
-          const data = await response.json();
-          const items = data.specials?.items ?? [];
-          deals = items
-            .filter((item) => item.name && /^\d+$/.test(String(item.id)) && item.discount_percent > 0)
-            .map((item) => ({
-              id: String(item.id),
-              name: item.name,
-              discount: Number(item.discount_percent),
-              price: getPrice(item),
-              original: getPrice({ ...item, final_price: item.original_price ?? item.final_price }),
-              image: item.header_image || item.large_capsule_image || item.tiny_image,
-              currency: item.currency,
-            }))
-            .filter((item) => item.image && item.currency)
-            .sort((a, b) => b.discount - a.discount || a.price - b.price);
-
-          if (!deals.length) {
-            throw new Error("Steam no devolvió ofertas disponibles en este momento.");
-          }
-
-          currency = deals[0].currency;
-          currencyCode.textContent = currency;
-          currencyCode.title = `Moneda detectada: ${currency}`;
+          const data = await api(`/api/deals.json?${query}`, { cache: "no-store" });
+          if (!Array.isArray(data.items)) throw new Error("Steam devolvió un listado no válido.");
+          deals = data.items;
+          totalCount = data.totalCount;
+          currencyCode.textContent = data.currency ?? "—";
+          currencyCode.title = `Moneda de la tienda: ${data.currency ?? "desconocida"}`;
+          updatedLabel.textContent = `Actualizado ${new Intl.DateTimeFormat(
+            navigator.language || "es",
+            { hour: "2-digit", minute: "2-digit" },
+          ).format(new Date(data.updatedAt))}`;
+          status.classList.remove("status-error");
+          status.hidden = true;
           renderDeals();
         } catch (error) {
           console.error("No se pudieron cargar las ofertas de Steam:", error);
           showError(
-            "No pudimos conectar con la tienda de Steam. Comprueba tu conexión e inténtalo de nuevo más tarde.",
+            deals.length
+              ? "No se pudo actualizar Steam; se mantienen los resultados anteriores."
+              : error instanceof Error
+                ? error.message
+                : "No se pudo cargar el catálogo.",
+            deals.length > 0,
           );
+        } finally {
+          refreshButton.disabled = false;
+          refreshButton.textContent = "Actualizar";
         }
       }
 
-      searchInput.addEventListener("input", renderDeals);
+      async function loadCurrentUser() {
+        try {
+          const data = await api("/api/auth/me.json");
+          currentUser = data.user;
+          document.querySelector("#guest-actions").hidden = Boolean(currentUser);
+          document.querySelector("#user-actions").hidden = !currentUser;
+          if (!currentUser) {
+            document.querySelector("#account-status").textContent =
+              "Inicia sesión para guardar juegos y opinar";
+            return;
+          }
+          document.querySelector("#signed-user").textContent =
+            `${currentUser.displayName} · ${currentUser.email}`;
+          document.querySelector("#account-status").textContent = "Sesión iniciada";
+          document.querySelector("#open-admin").hidden = currentUser.role !== "admin";
+          const wishlist = await api(`/api/wishlist.json?cc=${countryInput.value}`);
+          savedAppIds = new Set(wishlist.items.map((item) => String(item.id)));
+          renderDeals();
+          await updateNotificationCount();
+        } catch (error) {
+          console.error("No se pudo recuperar la cuenta:", error);
+          document.querySelector("#account-status").textContent =
+            "Cuenta no disponible: configura la base de datos";
+        }
+      }
+
+      async function updateNotificationCount() {
+        if (!currentUser) return;
+        try {
+          const data = await api("/api/notifications.json");
+          const unread = data.notifications.filter((item) => !item.read_at).length;
+          document.querySelector("#notification-count").textContent = unread ? `(${unread})` : "";
+        } catch (error) {
+          console.error("No se pudo actualizar el contador de avisos:", error);
+        }
+      }
+
+      function showAuth(mode = "login") {
+        authMode = mode;
+        document.querySelector("#auth-heading").textContent =
+          mode === "register" ? "Crear cuenta" : "Entrar";
+        document.querySelector("#auth-submit").textContent =
+          mode === "register" ? "Crear cuenta" : "Entrar";
+        document.querySelector("#display-name-row").hidden = mode !== "register";
+        document.querySelector("#auth-password").autocomplete =
+          mode === "register" ? "new-password" : "current-password";
+        document.querySelector("#toggle-auth-mode").textContent =
+          mode === "register" ? "Ya tengo cuenta" : "¿No tienes cuenta? Crear una";
+        document.querySelector("#auth-message").textContent = "";
+        authDialog.showModal();
+      }
+
+      async function openWishlist() {
+        if (!currentUser) return showAuth();
+        const container = document.querySelector("#wishlist-items");
+        container.textContent = "Cargando lista…";
+        wishlistDialog.showModal();
+        try {
+          const data = await api(`/api/wishlist.json?cc=${countryInput.value}`);
+          savedAppIds = new Set(data.items.map((item) => String(item.id)));
+          const list = document.createElement("div");
+          list.className = "saved-list";
+          for (const item of data.items) {
+            const row = document.createElement("article");
+            row.className = "saved-row";
+            const image = document.createElement("img");
+            image.src = item.image;
+            image.alt = "";
+            const link = document.createElement("a");
+            link.href = `https://store.steampowered.com/app/${item.id}/`;
+            link.target = "_blank";
+            link.rel = "noreferrer";
+            link.textContent = item.name;
+            const price = document.createElement("span");
+            price.textContent =
+              item.price_minor !== null
+                ? formatPrice(
+                    Number(item.price_minor) /
+                      10 ** new Intl.NumberFormat("es", {
+                        style: "currency",
+                        currency: item.currency,
+                      }).resolvedOptions().maximumFractionDigits,
+                    item.currency,
+                  )
+                : "Precio no disponible";
+            const remove = document.createElement("button");
+            remove.className = "raw-button";
+            remove.textContent = "Quitar";
+            remove.addEventListener("click", async () => {
+              await api(`/api/wishlist.json?appId=${item.id}`, { method: "DELETE" });
+              savedAppIds.delete(String(item.id));
+              openWishlist();
+              renderDeals();
+            });
+            row.append(image, link, price, remove);
+            list.append(row);
+          }
+          container.replaceChildren(
+            list.childElementCount ? list : Object.assign(document.createElement("p"), {
+              textContent: "Todavía no guardaste juegos.",
+            }),
+          );
+          renderDeals();
+        } catch (error) {
+          container.textContent = error instanceof Error ? error.message : "No se pudo cargar la lista.";
+        }
+      }
+
+      async function openReviews(item) {
+        document.querySelector("#review-game-name").textContent = item.name;
+        document.querySelector("#review-app-id").value = item.id;
+        document.querySelector("#review-body").value = "";
+        const list = document.querySelector("#review-list");
+        list.textContent = "Cargando opiniones…";
+        reviewDialog.showModal();
+        try {
+          const data = await api(`/api/reviews.json?appId=${item.id}`);
+          const wrapper = document.createElement("div");
+          const summary = document.createElement("p");
+          summary.textContent = `${data.summary.average ?? "Sin puntuación"} / 5 · ${
+            data.summary.count
+          } opiniones`;
+          wrapper.append(summary);
+          for (const review of data.reviews) {
+            const article = document.createElement("article");
+            article.className = "review-row";
+            const author = document.createElement("strong");
+            author.textContent = `${review.display_name} · ${review.rating}/5`;
+            const body = document.createElement("p");
+            body.textContent = review.body;
+            article.append(author, body);
+            wrapper.append(article);
+          }
+          if (!data.reviews.length) {
+            const empty = document.createElement("p");
+            empty.textContent = "Todavía no hay opiniones.";
+            wrapper.append(empty);
+          }
+          list.replaceChildren(wrapper);
+        } catch (error) {
+          list.textContent = error instanceof Error ? error.message : "No se pudieron cargar opiniones.";
+        }
+      }
+
+      async function openNotifications() {
+        if (!currentUser) return showAuth();
+        const list = document.querySelector("#notification-list");
+        list.textContent = "Cargando avisos…";
+        notificationsDialog.showModal();
+        let priceCheckMessage = "";
+        try {
+          await api("/api/notifications/check.json", {
+            method: "POST",
+            body: "{}",
+          });
+        } catch (error) {
+          priceCheckMessage =
+            error instanceof Error ? `No se pudieron revisar precios: ${error.message}` : "";
+        }
+        try {
+          const data = await api("/api/notifications.json");
+          const wrapper = document.createElement("div");
+          if (priceCheckMessage) {
+            const checkMessage = document.createElement("p");
+            checkMessage.textContent = priceCheckMessage;
+            wrapper.append(checkMessage);
+          }
+          for (const notification of data.notifications) {
+            const row = document.createElement("article");
+            row.className = notification.read_at ? "notification-row read" : "notification-row";
+            const message = document.createElement("p");
+            message.textContent = notification.message;
+            const mark = document.createElement("button");
+            mark.className = "raw-button";
+            mark.textContent = notification.read_at ? "Leído" : "Marcar leído";
+            mark.disabled = Boolean(notification.read_at);
+            mark.addEventListener("click", async () => {
+              await api("/api/notifications.json", {
+                method: "PATCH",
+                body: JSON.stringify({ id: notification.id }),
+              });
+              openNotifications();
+              updateNotificationCount();
+            });
+            row.append(message, mark);
+            wrapper.append(row);
+          }
+          list.replaceChildren(
+            wrapper.childElementCount ? wrapper : Object.assign(document.createElement("p"), {
+              textContent: "No tienes avisos todavía.",
+            }),
+          );
+          await updateNotificationCount();
+        } catch (error) {
+          list.textContent = error instanceof Error ? error.message : "No se pudieron cargar avisos.";
+        }
+      }
+
+      async function loadAdminRecords() {
+        const resource = document.querySelector("#admin-resource").value;
+        const container = document.querySelector("#admin-records");
+        container.textContent = "Cargando…";
+        try {
+          const data = await api(
+            `/api/admin/${resource}.json?cc=${countryInput.value}`,
+          );
+          const records = data[resource];
+          const wrapper = document.createElement("div");
+          wrapper.className = "admin-record-list";
+          for (const record of records) {
+            const row = document.createElement("article");
+            row.className = "admin-record";
+            if (resource === "users") {
+              const details = document.createElement("p");
+              details.textContent = `${record.display_name} · ${record.email} · ${record.role}${
+                record.disabled_at ? " · desactivado" : ""
+              }`;
+              const role = document.createElement("button");
+              role.className = "raw-button";
+              role.textContent = record.role === "admin" ? "Quitar admin" : "Hacer admin";
+              role.addEventListener("click", async () => {
+                await api("/api/admin/users.json", {
+                  method: "PATCH",
+                  body: JSON.stringify({
+                    userId: record.id,
+                    role: record.role === "admin" ? "user" : "admin",
+                  }),
+                });
+                loadAdminRecords();
+              });
+              const disable = document.createElement("button");
+              disable.className = "raw-button";
+              disable.textContent = record.disabled_at ? "Activar" : "Desactivar";
+              disable.addEventListener("click", async () => {
+                await api("/api/admin/users.json", {
+                  method: "PATCH",
+                  body: JSON.stringify({ userId: record.id, disabled: !record.disabled_at }),
+                });
+                loadAdminRecords();
+              });
+              row.append(details, role, disable);
+            } else if (resource === "reviews") {
+              const details = document.createElement("p");
+              details.textContent = `${record.name} · ${record.display_name} · ${record.rating}/5 — ${record.body}`;
+              const remove = document.createElement("button");
+              remove.className = "raw-button";
+              remove.textContent = "Eliminar opinión";
+              remove.addEventListener("click", async () => {
+                await api("/api/admin/reviews.json", {
+                  method: "PATCH",
+                  body: JSON.stringify({ reviewId: record.id }),
+                });
+                loadAdminRecords();
+              });
+              row.append(details, remove);
+            } else {
+              const details = document.createElement("p");
+              details.textContent = `${record.name} · App ${record.app_id} · ${
+                record.hidden ? "oculto" : "visible"
+              } · ${record.currency ?? "sin precio"} ${record.price_minor ?? ""}`;
+              const hidden = document.createElement("button");
+              hidden.className = "raw-button";
+              hidden.textContent = record.hidden ? "Mostrar" : "Ocultar";
+              hidden.addEventListener("click", async () => {
+                await api("/api/admin/games.json", {
+                  method: "PATCH",
+                  body: JSON.stringify({ appId: String(record.app_id), hidden: !record.hidden }),
+                });
+                loadAdminRecords();
+              });
+              const correctPrice = document.createElement("button");
+              correctPrice.className = "raw-button";
+              correctPrice.textContent = "Corregir precio";
+              correctPrice.addEventListener("click", () => {
+                const digits = record.currency
+                  ? new Intl.NumberFormat("es", {
+                      style: "currency",
+                      currency: record.currency,
+                    }).resolvedOptions().maximumFractionDigits
+                  : 2;
+                document.querySelector("#override-app-id").value = record.app_id;
+                document.querySelector("#override-country").value = countryInput.value;
+                document.querySelector("#override-currency").value = record.currency ?? "";
+                document.querySelector("#override-price").value =
+                  record.price_minor === null
+                    ? ""
+                    : Number(record.price_minor) / 10 ** digits;
+                document.querySelector("#override-original").value =
+                  record.original_minor === null
+                    ? ""
+                    : Number(record.original_minor) / 10 ** digits;
+              });
+              row.append(details, hidden, correctPrice);
+            }
+            wrapper.append(row);
+          }
+          container.replaceChildren(wrapper);
+        } catch (error) {
+          container.textContent = error instanceof Error ? error.message : "No se pudo cargar la administración.";
+        }
+      }
+
+      async function loadSharedList() {
+        const token = window.location.pathname.split("/").filter(Boolean).at(-1);
+        if (!token || token === "shared") return;
+        try {
+          const data = await api(`/api/shared/${encodeURIComponent(token)}.json`);
+          document.querySelector("#shared-title").textContent = `Lista de ${data.owner}`;
+          const container = document.querySelector("#shared-games");
+          const list = document.createElement("div");
+          list.className = "saved-list";
+          for (const item of data.games) {
+            const row = document.createElement("article");
+            row.className = "saved-row";
+            const image = document.createElement("img");
+            image.src = item.image;
+            image.alt = "";
+            const link = document.createElement("a");
+            link.href = `https://store.steampowered.com/app/${item.id}/`;
+            link.textContent = item.name;
+            row.append(image, link);
+            list.append(row);
+          }
+          container.replaceChildren(
+            list.childElementCount ? list : Object.assign(document.createElement("p"), {
+              textContent: "Esta lista todavía no tiene juegos.",
+            }),
+          );
+          sharedDialog.showModal();
+        } catch (error) {
+          window.location.assign("/");
+          console.error("No se pudo abrir la lista compartida:", error);
+        }
+      }
+
+      grid.addEventListener("click", async (event) => {
+        const button = event.target.closest("button[data-action]");
+        if (!button) return;
+        const card = button.closest(".deal-card");
+        const item = deals.find((deal) => deal.id === card?.dataset.appid);
+        if (!item) return;
+        if (button.dataset.action === "review") return openReviews(item);
+        if (!currentUser) return showAuth();
+        try {
+          if (savedAppIds.has(item.id)) {
+            await api(`/api/wishlist.json?appId=${item.id}`, { method: "DELETE" });
+            savedAppIds.delete(item.id);
+          } else {
+            await api("/api/wishlist.json", {
+              method: "POST",
+              body: JSON.stringify({ appId: item.id, country: countryInput.value }),
+            });
+            savedAppIds.add(item.id);
+          }
+          renderDeals();
+        } catch (error) {
+          document.querySelector("#account-status").textContent =
+            error instanceof Error ? error.message : "No se pudo guardar el juego.";
+        }
+      });
+
+      searchInput.addEventListener("input", () => {
+        window.clearTimeout(searchTimer);
+        searchTimer = window.setTimeout(() => loadDeals({ start: 0 }), 350);
+      });
       minPriceInput.addEventListener("input", renderDeals);
       maxPriceInput.addEventListener("input", renderDeals);
-      sortSelect.addEventListener("change", renderDeals);
       goodDealsInput.addEventListener("change", renderDeals);
+      includeFreeInput.addEventListener("change", renderDeals);
+      sortSelect.addEventListener("change", () => loadDeals({ start: 0 }));
+      countryInput.addEventListener("input", () => {
+        countryInput.value = countryInput.value.toUpperCase().slice(0, 2);
+      });
+      countryInput.addEventListener("change", () => loadDeals({ refresh: true, start: 0 }));
+      refreshButton.addEventListener("click", () => loadDeals({ refresh: true }));
+      previousPage.addEventListener("click", () =>
+        loadDeals({ start: Math.max(0, startOffset - 50) }),
+      );
+      nextPage.addEventListener("click", () => loadDeals({ start: startOffset + 50 }));
       resetButton.addEventListener("click", () => {
         searchInput.value = "";
         minPriceInput.value = "";
         maxPriceInput.value = "";
         goodDealsInput.checked = false;
-        sortSelect.value = "discount";
-        renderDeals();
+        includeFreeInput.checked = true;
+        sortSelect.value = "Discount_DESC";
+        loadDeals({ start: 0 });
         searchInput.focus();
       });
 
+      document.querySelector("#open-login").addEventListener("click", () => showAuth("login"));
+      document.querySelector("#toggle-auth-mode").addEventListener("click", () =>
+        showAuth(authMode === "login" ? "register" : "login"),
+      );
+      document.querySelector("#auth-form").addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const message = document.querySelector("#auth-message");
+        const submit = document.querySelector("#auth-submit");
+        submit.disabled = true;
+        message.textContent = "Procesando…";
+        try {
+          await api(`/api/auth/${authMode}.json`, {
+            method: "POST",
+            body: JSON.stringify({
+              email: document.querySelector("#auth-email").value,
+              password: document.querySelector("#auth-password").value,
+              displayName: document.querySelector("#auth-name").value,
+            }),
+          });
+          document.querySelector("#auth-password").value = "";
+          authDialog.close();
+          await loadCurrentUser();
+        } catch (error) {
+          message.textContent = error instanceof Error ? error.message : "No se pudo iniciar sesión.";
+        } finally {
+          submit.disabled = false;
+        }
+      });
+      document.querySelector("#logout").addEventListener("click", async () => {
+        await api("/api/auth/logout.json", { method: "POST", body: "{}" });
+        currentUser = null;
+        savedAppIds.clear();
+        await loadCurrentUser();
+        renderDeals();
+      });
+      document.querySelector("#open-wishlist").addEventListener("click", openWishlist);
+      document.querySelector("#open-notifications").addEventListener("click", openNotifications);
+      document.querySelector("#share-wishlist").addEventListener("click", async () => {
+        try {
+          const data = await api("/api/shares.json", { method: "POST", body: "{}" });
+          document.querySelector("#share-url").value = data.url;
+          document.querySelector("#share-message").textContent = "";
+          shareDialog.showModal();
+        } catch (error) {
+          document.querySelector("#account-status").textContent =
+            error instanceof Error ? error.message : "No se pudo compartir la lista.";
+        }
+      });
+      document.querySelector("#copy-share").addEventListener("click", async () => {
+        await navigator.clipboard.writeText(document.querySelector("#share-url").value);
+        document.querySelector("#share-message").textContent = "Enlace copiado.";
+      });
+      document.querySelector("#open-admin").addEventListener("click", () => {
+        adminDialog.showModal();
+        loadAdminRecords();
+      });
+      document.querySelector("#load-admin-data").addEventListener("click", loadAdminRecords);
+      document.querySelector("#admin-resource").addEventListener("change", loadAdminRecords);
+      document.querySelector("#price-override-form").addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const message = document.querySelector("#admin-message");
+        try {
+          await api("/api/admin/games.json", {
+            method: "PATCH",
+            body: JSON.stringify({
+              appId: document.querySelector("#override-app-id").value,
+              country: document.querySelector("#override-country").value,
+              currency: document.querySelector("#override-currency").value,
+              price: document.querySelector("#override-price").value,
+              originalPrice: document.querySelector("#override-original").value,
+              reason: document.querySelector("#override-reason").value,
+            }),
+          });
+          message.textContent = "Corrección guardada.";
+          loadAdminRecords();
+        } catch (error) {
+          message.textContent = error instanceof Error ? error.message : "No se pudo corregir el precio.";
+        }
+      });
+      document.querySelector("#review-form").addEventListener("submit", async (event) => {
+        event.preventDefault();
+        if (!currentUser) return showAuth();
+        try {
+          await api("/api/reviews.json", {
+            method: "POST",
+            body: JSON.stringify({
+              appId: document.querySelector("#review-app-id").value,
+              rating: Number(document.querySelector("#review-rating").value),
+              body: document.querySelector("#review-body").value,
+            }),
+          });
+          const item = deals.find(
+            (deal) => deal.id === document.querySelector("#review-app-id").value,
+          );
+          if (item) openReviews(item);
+        } catch (error) {
+          document.querySelector("#review-list").textContent =
+            error instanceof Error ? error.message : "No se pudo publicar la opinión.";
+        }
+      });
+
+      if (window.location.pathname.startsWith("/shared/")) loadSharedList();
+      loadCurrentUser();
       loadDeals();
+      window.setInterval(() => loadDeals({ refresh: true }), 5 * 60 * 1000);
     </script>
 
     <style is:global>
-      @import url("https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap");
-
       :root {
         color-scheme: dark;
         font-family: "DM Sans", sans-serif;
@@ -458,6 +1217,258 @@ const year = new Date().getFullYear();
       }
       @media (prefers-reduced-motion: reduce) {
         *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+      }
+
+      :root {
+        color-scheme: light;
+        color: #141414;
+        background: #71edf4;
+        --bg: #71edf4;
+        --surface: #ffe568;
+        --surface-raised: #ff55c8;
+        --line: #2115ff;
+        --muted: #442b54;
+        --green: #ff17bd;
+        --green-dark: #b6ff00;
+        --orange: #ff3e1d;
+      }
+
+      body {
+        color: #161616;
+        background:
+          repeating-linear-gradient(45deg, #71edf4 0 17px, #d6ff00 17px 19px, #71edf4 19px 36px);
+        font-family: "Comic Sans MS", "Comic Sans", cursive;
+      }
+
+      .topbar {
+        height: auto;
+        min-height: 72px;
+        padding: 10px 17px;
+        margin-top: 11px;
+        border: 5px dashed #00eeff;
+        background: #ff39c2;
+        box-shadow: 8px 8px 0 #321aff;
+        transform: rotate(-.35deg);
+      }
+      .brand { color: #1b1122; font-family: "Comic Sans MS", cursive; text-shadow: 2px 2px #d6ff00; }
+      .brand-mark { border: 3px dotted #321aff; border-radius: 2px 50% 4px 45%; transform: rotate(13deg); }
+      .brand-accent, .top-link span { color: #d6ff00; }
+      .top-link { padding: 8px 10px; border: 3px double #d6ff00; color: #171028; background: #ff9f31; }
+      .hero {
+        border: 6px ridge #ff17bd;
+        border-radius: 3px 28px 2px 24px;
+        background: repeating-linear-gradient(135deg, #b6ff00 0 28px, #ffdb36 28px 56px);
+        box-shadow: 13px 13px 0 #321aff, -5px -5px 0 #ff39c2;
+        transform: rotate(.45deg);
+      }
+      .eyebrow { color: #321aff; text-decoration: underline wavy #ff17bd; }
+      .live-dot { background: #ff1717; box-shadow: 0 0 16px #f00; }
+      h1 { color: #ff17bd; text-shadow: 4px 3px #00eeff, -2px -2px #321aff; }
+      h1 span { color: #321aff; text-shadow: 3px 3px #ff1717; }
+      .hero-description, .hero-note { color: #261b40; font-weight: 700; }
+      .note-icon { color: #ff1717; }
+      .art-percent { border: 5px dotted #ff1717; background: #ff39c2; color: #d6ff00; text-shadow: 4px 4px #321aff; transform: rotate(15deg); }
+      .art-ring { border-color: #321aff; }
+      .art-ticket { border: 4px dashed #00eeff; border-radius: 0; background: #ffdb36; }
+      .art-ticket span, .art-ticket strong { color: #321aff; }
+      .deals-section {
+        padding: 23px;
+        margin-top: 38px;
+        border: 5px dotted #ff17bd;
+        background: #fffef0;
+        box-shadow: 10px 10px 0 #00b8ce;
+        transform: rotate(-.2deg);
+      }
+      h2 { color: #321aff; font-family: "Comic Sans MS", cursive; text-decoration: underline wavy #ff17bd; }
+      .section-heading { align-items: start; gap: 16px; }
+      .section-tools { display: flex; flex-wrap: wrap; align-items: end; justify-content: end; gap: 8px; max-width: 62%; }
+      .country-picker { display: grid; gap: 4px; color: #321aff; font-size: 10px; font-weight: 900; }
+      .country-picker input { width: 76px; height: 33px; border: 3px groove #ff17bd; background: #d6ff00; color: #111; font-weight: 900; text-align: center; }
+      .country-help { flex-basis: 100%; margin: -5px 0 0; color: #555; font-size: 9px; text-align: right; }
+      .refresh-button, .reset-button {
+        padding: 8px 12px;
+        border: 4px outset #321aff;
+        border-radius: 2px 14px 0 11px;
+        color: #111;
+        background: #ff9632;
+        font-weight: 900;
+        cursor: pointer;
+      }
+      .refresh-button:disabled { cursor: progress; opacity: .6; }
+      .updated-label { flex-basis: 100%; margin: -3px 0 0; color: #555; font-size: 9px; text-align: right; }
+      .results-count { padding: 4px 7px; margin: 0; border: 2px dashed #321aff; color: #321aff; background: #d6ff00; font-weight: 900; }
+      .filters {
+        grid-template-columns: minmax(190px, 1fr) minmax(250px, 1fr) minmax(160px, .7fr);
+        border: 5px double #321aff;
+        border-radius: 0 18px 4px 22px;
+        background: repeating-linear-gradient(90deg, #ffe568 0 22px, #ffb6e4 22px 44px);
+        box-shadow: 5px 5px 0 #ff1717;
+      }
+      .field-label, .good-deals-toggle { color: #2115ff; font-weight: 900; }
+      .input-wrap, .price-inputs, .sort-field select {
+        border: 3px ridge #ff17bd;
+        border-radius: 0;
+        color: #111;
+        background: #fff;
+        box-shadow: 3px 3px 0 #00b8ce;
+      }
+      .input-wrap input, .price-inputs input { color: #111; }
+      .currency-code { color: #e5008e; font-weight: 900; }
+      .toggle-track { border: 3px groove #321aff; border-radius: 0 12px 0 10px; background: #ff9632; }
+      .good-deals-toggle input:checked + .toggle-track { border-color: #321aff; background: #d6ff00; }
+      .good-deals-toggle input:checked + .toggle-track span { background: #ff17bd; }
+      .status-message { color: #321aff; font-size: 16px; font-weight: 900; }
+      .status-error { color: #d10000; }
+      .spinner { border-color: #ff17bd; border-top-color: #321aff; }
+      .deals-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 17px 13px; }
+      .deal-card {
+        border: 4px outset #ff17bd;
+        border-radius: 0 18px 3px 15px;
+        background: #ffe568;
+        box-shadow: 6px 6px 0 #321aff;
+      }
+      .deal-card:nth-child(3n + 1) { transform: rotate(-1deg); }
+      .deal-card:nth-child(3n + 2) { transform: rotate(1.2deg); }
+      .deal-card:nth-child(4n) { background: #c9ff31; }
+      .deal-card:hover { transform: rotate(0) scale(1.025); border-color: #00b8ce; box-shadow: 8px 8px 0 #ff1717; }
+      .cover-wrap { border-bottom: 4px dashed #321aff; }
+      .discount-badge { border: 3px dotted #321aff; border-radius: 50% 0 45% 3px; color: #111; background: #d6ff00; box-shadow: 4px 4px 0 #ff17bd; transform: rotate(-7deg); }
+      .free-badge { background: #ff9632; }
+      .deal-details { padding: 12px; }
+      .deal-title { color: #2513d8; font-family: "Comic Sans MS", cursive; text-decoration: underline dotted #ff17bd; }
+      .original-price { color: #555; }
+      .current-price { color: #e5008e; font-family: "Comic Sans MS", cursive; text-shadow: 1px 1px #fff; }
+      .deal-meta { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 5px; margin: -4px 0 10px; color: #383838; font-size: 9px; font-weight: 900; }
+      .platform-list { color: #321aff; }
+      .expiration-label { color: #d10000; }
+      .card-footer { border-top: 3px dotted #321aff; }
+      .store-label { color: #321aff; }
+      .store-dot { background: #ff1717; }
+      .save-label { color: #007740; font-weight: 900; }
+      .empty-state { border: 5px dashed #ff17bd; background: #ffe568; }
+      .empty-icon { color: #321aff; }
+      .empty-state h3 { color: #e5008e; font-family: "Comic Sans MS", cursive; }
+      .empty-state p { color: #321aff; }
+      .reset-button:hover { background: #d6ff00; }
+      .footer { border-top: 5px dotted #ff17bd; }
+      .footer p, .footer > span { color: #321aff; font-weight: 900; }
+      .footer-brand { color: #321aff; }
+
+      @media (max-width: 920px) {
+        .section-tools { max-width: 65%; }
+        .filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .deals-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      }
+      @media (max-width: 650px) {
+        .topbar, main, .footer { width: min(100% - 32px, 480px); }
+        .hero { transform: none; }
+        .section-heading { display: block; }
+        .section-tools { max-width: none; justify-content: start; margin-top: 13px; }
+        .country-help, .updated-label { text-align: left; }
+        .deals-section { padding: 14px; transform: none; }
+        .filters { grid-template-columns: 1fr 1fr; }
+        .deals-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 10px; }
+        .deal-card:nth-child(n) { transform: none; }
+      }
+
+      .account-bar {
+        width: min(1120px, calc(100% - 48px));
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 10px 13px;
+        margin: 18px auto 0;
+        border: 4px double #321aff;
+        background: #ff9632;
+        box-shadow: 5px 5px #ff17bd;
+        transform: rotate(.3deg);
+      }
+      .account-status { margin: 0; color: #2115ff; font-size: 11px; font-weight: 900; }
+      #user-actions, #guest-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+      .signed-user { max-width: 270px; overflow: hidden; color: #321aff; font-size: 10px; font-weight: 900; text-overflow: ellipsis; }
+      .raw-button {
+        padding: 7px 10px;
+        border: 3px outset #321aff;
+        border-radius: 0 11px 1px 9px;
+        color: #101010;
+        background: #d6ff00;
+        font-family: "Comic Sans MS", cursive;
+        font-size: 10px;
+        font-weight: 900;
+        cursor: pointer;
+      }
+      .raw-button:hover { background: #ff55c8; }
+      .raw-button:disabled { opacity: .55; cursor: not-allowed; }
+      .primary-button { background: #ff55c8; }
+      .card-actions { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 10px 10px; }
+      .card-actions .raw-button { flex: 1; padding-inline: 5px; }
+      .save-game { display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
+      .wishlist-star { color: #a66a00; font-size: 19px; line-height: .8; }
+      .save-game.is-saved .wishlist-star { color: #e7a900; text-shadow: 1px 1px #321aff; }
+      .save-game:focus-visible { outline: 3px solid #ff17bd; outline-offset: 3px; }
+      .steam-review { flex-basis: 100%; color: #615500; }
+      .steam-review.positive { color: #007740; }
+      .steam-review.negative { color: #d10000; }
+      .pagination { display: flex; align-items: center; justify-content: center; gap: 12px; padding: 22px 4px; color: #321aff; font-weight: 900; }
+      .pagination button:disabled { opacity: .45; }
+      .raw-dialog {
+        width: min(560px, calc(100% - 30px));
+        max-height: min(85vh, 850px);
+        overflow: auto;
+        padding: 22px;
+        border: 6px ridge #ff17bd;
+        color: #161616;
+        background: #fffef0;
+        box-shadow: 12px 12px #321aff;
+      }
+      .wide-dialog { width: min(850px, calc(100% - 30px)); }
+      .raw-dialog::backdrop { background: #170a53b8; backdrop-filter: blur(2px); }
+      .raw-dialog h2 { margin: 10px 0 16px; }
+      .dialog-close-row { display: flex; justify-content: end; margin-bottom: 12px; }
+      .raw-dialog label { display: grid; gap: 5px; margin: 10px 0; color: #321aff; font-size: 11px; font-weight: 900; }
+      .raw-dialog input, .raw-dialog textarea, .raw-dialog select {
+        width: 100%;
+        min-height: 36px;
+        padding: 7px 9px;
+        border: 3px ridge #ff17bd;
+        color: #101010;
+        background: white;
+        font: 13px "Comic Sans MS", cursive;
+      }
+      .form-help { color: #555; font-size: 10px; }
+      .dialog-message { color: #a00000; font-size: 11px; }
+      .text-button { margin-top: 12px; border: 0; color: #321aff; background: transparent; text-decoration: underline; cursor: pointer; }
+      .saved-list, .admin-record-list { display: grid; gap: 9px; }
+      .saved-row, .admin-record, .review-row, .notification-row {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 9px;
+        padding: 9px;
+        border: 3px dashed #ff17bd;
+        background: #ffe568;
+      }
+      .saved-row img { width: 100px; height: auto; }
+      .saved-row a { flex: 1; color: #321aff; font-weight: 900; }
+      .review-row, .notification-row { display: block; margin: 8px 0; }
+      .review-row p, .notification-row p { margin: 5px 0; overflow-wrap: anywhere; }
+      .notification-row.read { opacity: .65; }
+      .admin-toolbar { display: flex; flex-wrap: wrap; align-items: end; gap: 9px; margin-bottom: 12px; }
+      .admin-toolbar label { min-width: 160px; }
+      .admin-record { justify-content: space-between; }
+      .admin-record p { flex: 1 1 100%; margin: 0; overflow-wrap: anywhere; font-size: 11px; }
+      #price-override-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 10px; margin-top: 18px; padding: 12px; border: 4px double #321aff; }
+      #price-override-form .eyebrow, #price-override-form button { grid-column: 1 / -1; }
+      #share-url { margin-bottom: 10px; }
+      .footer { clear: both; }
+
+      @media (max-width: 650px) {
+        .account-bar { width: calc(100% - 32px); align-items: start; flex-direction: column; }
+        #user-actions { justify-content: start; }
+        .signed-user { flex-basis: 100%; max-width: 100%; }
+        .pagination { flex-wrap: wrap; }
+        #price-override-form { grid-template-columns: 1fr; }
       }
     </style>
   </body>

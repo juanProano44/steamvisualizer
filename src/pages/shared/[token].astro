@@ -1,0 +1,67 @@
+---
+const { token } = Astro.params;
+---
+
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>Lista compartida · Steam Ofertas</title>
+  </head>
+  <body>
+    <main>
+      <a href="/">← Volver a ofertas</a>
+      <p>LISTA DESEADA · ENLACE COMPARTIDO</p>
+      <h1 id="shared-title">Cargando lista…</h1>
+      <p id="shared-status" role="status"></p>
+      <div id="shared-games"></div>
+    </main>
+    <script define:vars={{ token }}>
+      const title = document.querySelector("#shared-title");
+      const status = document.querySelector("#shared-status");
+      const list = document.querySelector("#shared-games");
+
+      try {
+        const response = await fetch(`/api/shared/${encodeURIComponent(token)}.json`, {
+          cache: "no-store",
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "Esta lista no está disponible.");
+
+        title.textContent = `Juegos guardados por ${data.owner}`;
+        for (const game of data.games) {
+          const item = document.createElement("article");
+          const image = document.createElement("img");
+          image.src = game.image;
+          image.alt = "";
+          image.width = 230;
+          const link = document.createElement("a");
+          link.href = `https://store.steampowered.com/app/${game.id}/`;
+          link.textContent = game.name;
+          item.append(image, link);
+          list.append(item);
+        }
+        if (!data.games.length) status.textContent = "Esta lista todavía no tiene juegos.";
+      } catch (error) {
+        title.textContent = "Lista no disponible";
+        status.textContent = error instanceof Error ? error.message : "No se pudo cargar la lista.";
+      }
+    </script>
+    <style>
+      :global(body) {
+        margin: 0;
+        color: #141414;
+        background: repeating-linear-gradient(45deg, #71edf4 0 17px, #d6ff00 17px 19px, #71edf4 19px 36px);
+        font-family: "Comic Sans MS", "Comic Sans", cursive;
+      }
+      main { max-width: 900px; margin: 4rem auto; padding: 2rem; border: 5px dotted #ff17bd; background: #fffef0; }
+      h1 { color: #321aff; }
+      #shared-games { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 1rem; }
+      #shared-games article { display: grid; gap: .5rem; padding: .8rem; border: 4px outset #ff17bd; background: #ffe568; }
+      #shared-games img { display: block; width: 100%; }
+      a { color: #321aff; font-weight: 900; }
+    </style>
+  </body>
+</html>
